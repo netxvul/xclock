@@ -19,7 +19,12 @@ final class DropdownGlassPanel {
     private var usesFallbackSurface = false
     private let cornerRadius: CGFloat
 
-    var isVisible: Bool { panel.isVisible }
+    /// Set from the start of a hide animation until it orders the panel out. A show in that window cancels it.
+    private var isHiding = false
+    private var hideGeneration = 0
+
+    /// On screen and not on its way out.
+    var isVisible: Bool { panel.isVisible && !isHiding }
 
     init(cornerRadius: CGFloat = 18) {
         self.cornerRadius = cornerRadius
@@ -86,6 +91,12 @@ final class DropdownGlassPanel {
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let wasVisible = panel.isVisible
+        // A show during the hide animation cancels it: the hide's completion sees a newer generation and
+        // leaves the panel on screen, and the fade is turned back below.
+        if isHiding {
+            isHiding = false
+            hideGeneration += 1
+        }
 
         if !wasVisible {
             let startFrame = reduceMotion
@@ -112,6 +123,7 @@ final class DropdownGlassPanel {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = reduceMotion ? 0.12 : 0.20
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                panel.animator().alphaValue = 1
                 panel.animator().setFrame(targetFrame, display: true)
             }
             dressGlass()
@@ -139,10 +151,13 @@ final class DropdownGlassPanel {
     }
 
     func hide(completion: (() -> Void)? = nil) {
-        guard panel.isVisible else {
+        guard panel.isVisible, !isHiding else {
             completion?()
             return
         }
+        isHiding = true
+        hideGeneration += 1
+        let generation = hideGeneration
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let endFrame = reduceMotion ? panel.frame : panel.frame.offsetBy(dx: 0, dy: 4)
 
@@ -155,9 +170,11 @@ final class DropdownGlassPanel {
             }
         } completionHandler: { [weak self] in
             Task { @MainActor in
-                self?.panel.resignKey()
-                self?.panel.orderOut(nil)
-                self?.panel.alphaValue = 1
+                guard let self, self.isHiding, self.hideGeneration == generation else { return }
+                self.isHiding = false
+                self.panel.resignKey()
+                self.panel.orderOut(nil)
+                self.panel.alphaValue = 1
                 completion?()
             }
         }

@@ -14,6 +14,7 @@ final class ChinaHolidayService {
     private(set) var entriesByKey: [String: HolidayEntry] = [:]
     private(set) var coveredYears: [Int] = []
     private(set) var isUpdating: Bool = false
+    private var refreshQueued = false
     private(set) var lastUpdateMessage: String?
 
     private init() {
@@ -122,18 +123,24 @@ final class ChinaHolidayService {
 
         // 3. ICS subscription.
         if let url = subscriptionCacheURL(),
-           let text = try? String(contentsOf: url, encoding: .utf8) {
-            let subscribed = HolidayICSParser.parse(text)
-            let subscribedYears = Set(subscribed.compactMap { Int($0.date.prefix(4)) })
-            merged = merged.filter { key, _ in
-                guard let y = Int(key.prefix(4)) else { return true }
-                return !subscribedYears.contains(y)
-            }
-            for entry in subscribed { merged[entry.date] = entry }
+           let data = try? Data(contentsOf: url),
+           let text = HolidayICSParser.decode(data) {
+            merged = Self.merging(subscribed: HolidayICSParser.parse(text), into: merged)
         }
 
         entriesByKey = merged
         coveredYears = Set(merged.keys.compactMap { Int($0.prefix(4)) }).sorted()
+    }
+
+    /// The subscription replaces the other data for the dates it spans, from its first day to its last.
+    /// Whole years are not replaced: a feed that starts with New Year often lists the 30th and 31st of
+    /// December before it, and that must not wipe the rest of that earlier year.
+    nonisolated static func merging(subscribed: [HolidayEntry], into base: [String: HolidayEntry]) -> [String: HolidayEntry] {
+        // ISO keys (yyyy-MM-dd) sort in date order.
+        guard let first = subscribed.map(\.date).min(), let last = subscribed.map(\.date).max() else { return base }
+        var merged = base.filter { key, _ in key < first || key > last }
+        for entry in subscribed { merged[entry.date] = entry }
+        return merged
     }
 
     /// Starts the automatic refresh: once now if the cache is missing or older than a day,
@@ -164,7 +171,11 @@ final class ChinaHolidayService {
 
     /// Downloads the ICS subscription. On failure the previous data is kept.
     func refreshSubscription(isChinese: Bool, userInitiated: Bool = true) async {
-        guard !isUpdating else { return }
+        guard !isUpdating else {
+            // The address may have changed while a download runs: fetch again once it ends.
+            refreshQueued = true
+            return
+        }
         let address = AppSettings.shared.holidayICSURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty else {
             if userInitiated {
@@ -180,7 +191,13 @@ final class ChinaHolidayService {
         }
 
         isUpdating = true
-        defer { isUpdating = false }
+        defer {
+            isUpdating = false
+            if refreshQueued {
+                refreshQueued = false
+                Task { await refreshSubscription(isChinese: isChinese, userInitiated: userInitiated) }
+            }
+        }
 
         do {
             var request = URLRequest(url: url)
@@ -190,7 +207,13 @@ final class ChinaHolidayService {
             if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                 throw URLError(.badServerResponse)
             }
-            guard let text = String(data: data, encoding: .utf8), text.contains("BEGIN:VCALENDAR") else {
+            // The address changed during the download: this data is for the old one, so do not cache it.
+            // The queued refresh fetches the new address.
+            guard AppSettings.shared.holidayICSURL.trimmingCharacters(in: .whitespacesAndNewlines) == address else {
+                refreshQueued = true
+                return
+            }
+            guard let text = HolidayICSParser.decode(data), text.contains("BEGIN:VCALENDAR") else {
                 lastUpdateMessage = isChinese ? "下载的内容不是 ICS 日历" : "The downloaded file is not an ICS calendar"
                 return
             }

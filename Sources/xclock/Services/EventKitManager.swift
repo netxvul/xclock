@@ -23,6 +23,11 @@ final class EventKitManager {
     private(set) var lastErrorMessage: String?
 
     private var lastLoadedRange: (year: Int, month: Int, timeZoneID: String)?
+    /// Bumped by each month load and each menu bar refresh. A load that finds a newer number after an
+    /// `await` drops its result, so a slow, older load cannot overwrite a newer one.
+    private var monthLoadGeneration = 0
+    private var menuBarGeneration = 0
+    private var dayChangeObservers: [NSObjectProtocol] = []
 
     /// Today's events and unfinished reminders for the menu bar dot and countdown.
     private(set) var menuBarAgenda: MenuBarAgendaSnapshot = .empty
@@ -52,13 +57,17 @@ final class EventKitManager {
         remindersAuthStatus == .fullAccess
     }
 
+    /// Write-only calendar access cannot read events, and asking again shows no prompt, so it is treated
+    /// like a denial: the way forward is System Settings.
     var isCalendarDenied: Bool {
-        calendarAuthStatus == .denied || calendarAuthStatus == .restricted
+        calendarAuthStatus == .denied || calendarAuthStatus == .restricted || calendarAuthStatus == .writeOnly
     }
 
     var isRemindersDenied: Bool {
-        remindersAuthStatus == .denied || remindersAuthStatus == .restricted
+        remindersAuthStatus == .denied || remindersAuthStatus == .restricted || remindersAuthStatus == .writeOnly
     }
+
+    private var untitled: String { L10n(settings: AppSettings.shared).t("（无标题）", "(No Title)") }
 
     func refreshAuthorizationStatuses() {
         calendarAuthStatus = EKEventStore.authorizationStatus(for: .event)
@@ -155,6 +164,8 @@ final class EventKitManager {
     func loadMonth(year: Int, month: Int, activeTimeZone: TimeZone, settings: AppSettings) async {
         refreshAuthorizationStatuses()
         lastLoadedRange = (year, month, activeTimeZone.identifier)
+        monthLoadGeneration += 1
+        let generation = monthLoadGeneration
 
         let displayTZ = settings.convertEventsToActiveTimezone ? activeTimeZone : TimeZone.current
         var cal = Calendar(identifier: .gregorian)
@@ -167,7 +178,12 @@ final class EventKitManager {
         }
 
         isLoading = true
-        defer { isLoading = false }
+        defer { if generation == monthLoadGeneration { isLoading = false } }
+
+        // All-day events float: their dates are calendar days, not instants, so they are read in the
+        // system time zone (where EventKit puts their midnight) and never converted to the display zone.
+        let rangeStartDay = SimpleDate.from(date: rangeStart, in: displayTZ)
+        let rangeEndDay = SimpleDate.from(date: rangeEnd, in: displayTZ)
 
         var bucket: [SimpleDate: [AgendaItem]] = [:]
 
@@ -185,16 +201,18 @@ final class EventKitManager {
                     let subtitle = ev.location?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
                     if ev.isAllDay {
-                        let startDay = SimpleDate.from(date: ev.startDate, in: displayTZ)
+                        let startDay = SimpleDate.from(date: ev.startDate, in: .current)
                         // EventKit all-day endDate is inclusive at 23:59:59 in local TZ.
-                        let endDay = SimpleDate.from(date: ev.endDate, in: displayTZ)
-                        var cursor = startDay
-                        var guardDays = 0
-                        while cursor <= endDay && guardDays < 31 {
+                        let endDay = SimpleDate.from(date: ev.endDate, in: .current)
+                        // Only the days inside the loaded range: a long event (a term, a trip) that began
+                        // well before this month still shows on this month's days.
+                        var cursor = max(startDay, rangeStartDay)
+                        let lastDay = min(endDay, rangeEndDay)
+                        while cursor <= lastDay {
                             let item = AgendaItem(
-                                id: "ev-\(ev.eventIdentifier ?? UUID().uuidString)-\(cursor.isoKey)",
+                                id: "ev-\(Self.stableID(of: ev))-\(cursor.isoKey)",
                                 kind: .event,
-                                title: ev.title ?? "(无标题)",
+                                title: ev.title ?? untitled,
                                 subtitle: subtitle,
                                 calendarID: ev.calendar.calendarIdentifier,
                                 calendarName: ev.calendar.title,
@@ -210,14 +228,13 @@ final class EventKitManager {
                             )
                             bucket[cursor, default: []].append(item)
                             cursor = cursor.addingDays(1)
-                            guardDays += 1
                         }
                     } else {
                         let dayKey = SimpleDate.from(date: ev.startDate, in: displayTZ)
                         let item = AgendaItem(
-                            id: "ev-" + AgendaItem.menuBarMuteKey(eventIdentifier: ev.eventIdentifier ?? UUID().uuidString, start: ev.startDate),
+                            id: "ev-" + AgendaItem.menuBarMuteKey(eventIdentifier: Self.stableID(of: ev), start: ev.startDate),
                             kind: .event,
-                            title: ev.title ?? "(无标题)",
+                            title: ev.title ?? untitled,
                             subtitle: subtitle,
                             calendarID: ev.calendar.calendarIdentifier,
                             calendarName: ev.calendar.title,
@@ -244,6 +261,7 @@ final class EventKitManager {
             }
             if !enabledLists.isEmpty {
                 let fetchedReminders = await fetchReminders(in: enabledLists, start: rangeStart, end: rangeEnd, includeCompleted: settings.showCompletedReminders)
+                guard generation == monthLoadGeneration else { return }
                 let now = Date()
                 for rem in fetchedReminders {
                     guard let dueDate = dueDate(of: rem, fallbackTimeZone: displayTZ) else { continue }
@@ -253,7 +271,7 @@ final class EventKitManager {
                     let item = AgendaItem(
                         id: "rem-\(rem.calendarItemIdentifier)",
                         kind: .reminder,
-                        title: rem.title ?? "(无标题)",
+                        title: rem.title ?? untitled,
                         subtitle: rem.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
                         calendarID: rem.calendar.calendarIdentifier,
                         calendarName: rem.calendar.title,
@@ -283,7 +301,14 @@ final class EventKitManager {
             }
         }
 
+        guard generation == monthLoadGeneration else { return }
         itemsByDate = bucket
+    }
+
+    /// `eventIdentifier` can be nil (an event still being saved, some delegate calendars). The calendar item
+    /// identifier is always there, so ids and mute keys stay the same from one load to the next.
+    private static func stableID(of event: EKEvent) -> String {
+        event.eventIdentifier ?? event.calendarItemIdentifier
     }
 
     func items(for date: SimpleDate) -> [AgendaItem] {
@@ -351,6 +376,22 @@ final class EventKitManager {
         // Let macOS batch this wake-up with others; the exact second does not matter.
         menuBarRefreshTimer?.tolerance = 30
         observeMenuBarAgendaSettings()
+        observeDayAndTimeZoneChanges()
+    }
+
+    /// The 5-minute timer alone would leave yesterday's agenda in the menu bar for a few minutes after
+    /// midnight, a time zone change or waking from sleep.
+    private func observeDayAndTimeZoneChanges() {
+        guard dayChangeObservers.isEmpty else { return }
+        let refresh: @Sendable (Notification) -> Void = { _ in
+            Task { @MainActor in await EventKitManager.shared.refreshMenuBarAgenda() }
+        }
+        let nc = NotificationCenter.default
+        dayChangeObservers.append(nc.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main, using: refresh))
+        dayChangeObservers.append(nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main, using: refresh))
+        dayChangeObservers.append(
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: refresh)
+        )
     }
 
     private func observeMenuBarAgendaSettings() {
@@ -376,9 +417,18 @@ final class EventKitManager {
 
     func refreshMenuBarAgenda() async {
         let settings = AppSettings.shared
+        menuBarGeneration += 1
+        let generation = menuBarGeneration
         guard settings.menuBarAgendaDot || settings.menuBarUpcomingEvent else {
             if menuBarAgenda != .empty { menuBarAgenda = .empty }
             return
+        }
+
+        // Access may have been granted or taken away in System Settings since the last look.
+        let hadAccess = (hasCalendarAccess, hasRemindersAccess)
+        refreshAuthorizationStatuses()
+        if hadAccess != (hasCalendarAccess, hasRemindersAccess) {
+            refreshSources()
         }
 
         let tz = settings.convertEventsToActiveTimezone ? settings.activeTimezone.timeZone : TimeZone.current
@@ -410,7 +460,7 @@ final class EventKitManager {
                 let predicate = store.predicateForEvents(withStart: dayStart, end: eventsEnd, calendars: calendars)
                 snapshot.events = store.events(matching: predicate)
                     .filter { !$0.isAllDay && $0.status != .canceled }
-                    .filter { !muted.contains(AgendaItem.menuBarMuteKey(eventIdentifier: $0.eventIdentifier, start: $0.startDate)) }
+                    .filter { !muted.contains(AgendaItem.menuBarMuteKey(eventIdentifier: Self.stableID(of: $0), start: $0.startDate)) }
                     .map {
                         MenuBarAgendaSnapshot.Event(
                             title: $0.title ?? "",
@@ -432,6 +482,8 @@ final class EventKitManager {
                     let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: tomorrow, calendars: lists)
                     store.fetchReminders(matching: predicate) { continuation.resume(returning: $0 ?? []) }
                 }
+                // A newer refresh (a setting changed while this one waited) has the final say.
+                guard generation == menuBarGeneration else { return }
                 snapshot.reminders = reminders.compactMap { rem in
                     guard !rem.isCompleted, let due = dueDate(of: rem, fallbackTimeZone: tz) else { return nil }
                     return MenuBarAgendaSnapshot.Reminder(
@@ -444,6 +496,7 @@ final class EventKitManager {
             }
         }
 
+        guard generation == menuBarGeneration else { return }
         if snapshot != menuBarAgenda {
             menuBarAgenda = snapshot
         }
@@ -456,13 +509,22 @@ final class EventKitManager {
     }
 
     private func fetchReminders(in calendars: [EKCalendar], start: Date, end: Date, includeCompleted: Bool) async -> [EKReminder] {
+        let incomplete = await fetchReminders(
+            matching: store.predicateForIncompleteReminders(withDueDateStarting: start, ending: end, calendars: calendars)
+        )
+        guard includeCompleted else { return incomplete }
+        // Completed reminders can only be filtered by completion date, not due date. Fetching every
+        // reminder ever made is slow on a long history, so take those completed in the year before the
+        // range or later; callers keep only the ones due inside the range.
+        let completedSince = Calendar(identifier: .gregorian).date(byAdding: .year, value: -1, to: start) ?? start
+        let completed = await fetchReminders(
+            matching: store.predicateForCompletedReminders(withCompletionDateStarting: completedSince, ending: nil, calendars: calendars)
+        )
+        return incomplete + completed
+    }
+
+    private func fetchReminders(matching predicate: NSPredicate) async -> [EKReminder] {
         await withCheckedContinuation { continuation in
-            let predicate: NSPredicate
-            if includeCompleted {
-                predicate = store.predicateForReminders(in: calendars)
-            } else {
-                predicate = store.predicateForIncompleteReminders(withDueDateStarting: start, ending: end, calendars: calendars)
-            }
             store.fetchReminders(matching: predicate) { reminders in
                 continuation.resume(returning: reminders ?? [])
             }

@@ -28,7 +28,6 @@ final class ClockEngine {
 
     private var timer: DispatchSourceTimer?
     private var isPopoverOpen: Bool = false
-    private var lastSecondPrecision: Bool = false
     private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -56,36 +55,28 @@ final class ClockEngine {
         return s.showSeconds || s.flashColon
     }
 
+    /// Arms a one-shot timer for the next second or minute boundary. Each tick arms the next one from the
+    /// wall clock, so the ticks cannot drift away from the boundary the way a long repeating timer does
+    /// (the machine's own clock and the NTP-corrected wall clock run at slightly different rates).
     private func reschedule() {
         timer?.cancel()
         timer = nil
 
         let perSecond = needsSecondPrecision()
-        lastSecondPrecision = perSecond
 
-        let current = Date()
-        let interval = current.timeIntervalSince1970
-        let delay: TimeInterval
-        let repeating: TimeInterval
-
-        if perSecond {
-            let frac = interval - floor(interval)
-            delay = max(0.02, 1.0 - frac + 0.005)
-            repeating = 1.0
-        } else {
-            let secIntoMinute = interval.truncatingRemainder(dividingBy: 60.0)
-            delay = max(0.05, 60.0 - secIntoMinute + 0.02)
-            repeating = 60.0
-        }
+        let interval = Date().timeIntervalSince1970
+        let period: TimeInterval = perSecond ? 1 : 60
+        // A small margin past the boundary, so the tick reads the new second or minute.
+        let margin: TimeInterval = perSecond ? 0.005 : 0.02
+        let delay = max(margin, period - interval.truncatingRemainder(dividingBy: period) + margin)
 
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(
-            deadline: .now() + delay,
-            repeating: repeating,
+            wallDeadline: .now() + delay,
             leeway: perSecond ? .milliseconds(15) : .milliseconds(80)
         )
         t.setEventHandler { [weak self] in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.handleTick()
             }
         }
@@ -101,11 +92,7 @@ final class ClockEngine {
             colonVisible = true
         }
         onTick?()
-
-        // Realign if precision requirement changed (e.g. user toggled seconds or flashColon).
-        if needsSecondPrecision() != lastSecondPrecision {
-            reschedule()
-        }
+        reschedule()
     }
 
     private func registerSystemNotifications() {

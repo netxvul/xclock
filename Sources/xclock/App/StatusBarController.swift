@@ -15,6 +15,9 @@ final class StatusBarController: NSObject {
     private var globalMouseMonitor: Any?
     private var lastAppearanceName: NSAppearance.Name?
     private var lastTitleKey: String?
+    /// Bumped each time the panel opens from closed, so the hosted view starts fresh (today's month and day)
+    /// instead of keeping the state SwiftUI kept in the reused hosting controller.
+    private var openCount = 0
     private var localKeyMonitor: Any?
     private var appearanceObservation: NSKeyValueObservation?
     private var spaceObserver: NSObjectProtocol?
@@ -169,6 +172,7 @@ final class StatusBarController: NSObject {
 
     private func showDropdown(mode: DropdownMode) {
         guard let button = statusItem.button else { return }
+        if !dropdownPanel.isVisible { openCount += 1 }
         activeMode = mode
 
         let rootView: AnyView
@@ -190,6 +194,7 @@ final class StatusBarController: NSObject {
                         }
                     }
                 )
+                .id(openCount)
             )
         case .worldClock:
             rootView = AnyView(
@@ -205,6 +210,7 @@ final class StatusBarController: NSObject {
                         NSApp.terminate(nil)
                     }
                 )
+                .id(openCount)
             )
         }
 

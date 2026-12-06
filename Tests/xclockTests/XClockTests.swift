@@ -266,4 +266,67 @@ final class XClockTests: XCTestCase {
             XCTAssertNotNil(NSImage(contentsOf: url), "unreadable \(url.lastPathComponent)")
         }
     }
+
+    // MARK: - ICS edge cases
+
+    /// A fold inside a multi-byte character is invalid UTF-8 until the halves are joined again.
+    func testICSDecodeJoinsFoldSplittingMultibyteCharacter() {
+        var bytes = Array("BEGIN:VCALENDAR\r\nSUMMARY:春".utf8)
+        let jie = Array("节".utf8) // 3 bytes
+        bytes += jie[0..<1] + Array("\r\n ".utf8) + jie[1...]
+        bytes += Array("\r\nEND:VCALENDAR\r\n".utf8)
+        XCTAssertNil(String(bytes: bytes, encoding: .utf8))
+        let text = HolidayICSParser.decode(Data(bytes))
+        XCTAssertEqual(text?.contains("SUMMARY:春节"), true)
+    }
+
+    /// An alarm's SUMMARY inside the event must not replace the event's own; names are case-insensitive.
+    func testICSParseSkipsNestedComponentsAndIgnoresCase() {
+        let ics = """
+        BEGIN:VCALENDAR
+        begin:vevent
+        BEGIN:VALARM
+        SUMMARY:提醒
+        END:VALARM
+        DTSTART;VALUE=DATE:20270101
+        DTEND;VALUE=DATE:20270103
+        SUMMARY:元旦 假期
+        end:vevent
+        END:VCALENDAR
+        """
+        let entries = HolidayICSParser.parse(ics)
+        XCTAssertEqual(entries.map(\.date), ["2027-01-01", "2027-01-02"])
+        XCTAssertEqual(entries.first?.name, "元旦")
+        XCTAssertEqual(entries.first?.isOffDay, true)
+    }
+
+    func testICSUTCTimesUseChinaDayIncludingMinutes() {
+        // 15:59 UTC is 23:59 in China, the same day; 16:00 UTC is the next day.
+        XCTAssertEqual(HolidayICSParser.day(from: "20271001T155900Z"), SimpleDate(year: 2027, month: 10, day: 1))
+        XCTAssertEqual(HolidayICSParser.day(from: "20271001T160000Z"), SimpleDate(year: 2027, month: 10, day: 2))
+        XCTAssertEqual(HolidayICSParser.day(from: "20271001T235900"), SimpleDate(year: 2027, month: 10, day: 1))
+    }
+
+    func testICSUnescapeIsSinglePass() {
+        XCTAssertEqual(HolidayICSParser.unescape(#"a\,b\;c\nd"#), "a,b;c d")
+        XCTAssertEqual(HolidayICSParser.unescape(#"C:\\new"#), #"C:\new"#)
+    }
+
+    /// A subscription that starts on 2023-12-30 replaces only the dates it spans, not all of 2023.
+    func testSubscriptionReplacesOnlyItsDateSpan() {
+        let base: [String: HolidayEntry] = [
+            "2023-10-01": HolidayEntry(name: "国庆节", date: "2023-10-01", isOffDay: true),
+            "2024-02-10": HolidayEntry(name: "旧春节", date: "2024-02-10", isOffDay: true),
+            "2026-10-01": HolidayEntry(name: "国庆节", date: "2026-10-01", isOffDay: true)
+        ]
+        let subscribed = [
+            HolidayEntry(name: "元旦", date: "2023-12-30", isOffDay: true),
+            HolidayEntry(name: "劳动节", date: "2024-05-01", isOffDay: true)
+        ]
+        let merged = ChinaHolidayService.merging(subscribed: subscribed, into: base)
+        XCTAssertNotNil(merged["2023-10-01"], "dates before the feed are kept")
+        XCTAssertNil(merged["2024-02-10"], "dates inside the feed's span come from the feed only")
+        XCTAssertNotNil(merged["2026-10-01"], "dates after the feed are kept")
+        XCTAssertEqual(merged["2023-12-30"]?.name, "元旦")
+    }
 }

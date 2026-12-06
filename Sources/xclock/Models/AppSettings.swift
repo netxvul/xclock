@@ -322,7 +322,7 @@ final class AppSettings {
         self.swapMouseButtons = defaults.object(forKey: Keys.swapMouseButtons) as? Bool ?? false
         self.copyFormat = CopyTimeFormat(rawValue: defaults.string(forKey: Keys.copyFormat) ?? "") ?? .menuBar
         self.appIconStyle = AppIconStyle(rawValue: defaults.string(forKey: Keys.appIconStyle) ?? "") ?? .idea
-        self.launchAtLogin = SMAppService.mainApp.status == .enabled
+        self.launchAtLogin = Self.isLaunchAtLoginRegistered(SMAppService.mainApp.status)
     }
 
     // MARK: - Favorite Timezone Mutations
@@ -350,10 +350,12 @@ final class AppSettings {
         favorites.swapAt(idx, idx + 1)
     }
 
+    static let maxAliasLength = 10
+
     func updateAlias(for id: String, alias: String) {
         guard let idx = favorites.firstIndex(where: { $0.id == id }) else { return }
-        let cleaned = String(alias.trimmingCharacters(in: .whitespacesAndNewlines).prefix(10))
-        if !cleaned.isEmpty {
+        let cleaned = String(alias.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxAliasLength))
+        if !cleaned.isEmpty, favorites[idx].alias != cleaned {
             favorites[idx].alias = cleaned
         }
     }
@@ -361,15 +363,27 @@ final class AppSettings {
     // MARK: - Launch at Login
 
     private func updateLaunchAtLogin(enabled: Bool) {
+        let service = SMAppService.mainApp
         do {
             if enabled {
-                try SMAppService.mainApp.register()
+                try service.register()
             } else {
-                try SMAppService.mainApp.unregister()
+                try service.unregister()
             }
         } catch {
-            // When running unsigned or directly via `swift run`, SMAppService may fail; keep UI consistent.
+            // Fails when running unsigned or via `swift run`; the switch then shows the real state below.
         }
+        if service.status == .requiresApproval {
+            // Registered, but macOS wants the user to allow it in Login Items first.
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        // Show what macOS actually has, not what was asked for. (Setting the property inside its own
+        // didSet does not call didSet again.)
+        launchAtLogin = Self.isLaunchAtLoginRegistered(service.status)
+    }
+
+    private static func isLaunchAtLoginRegistered(_ status: SMAppService.Status) -> Bool {
+        status == .enabled || status == .requiresApproval
     }
 
     // MARK: - Persistence Helpers

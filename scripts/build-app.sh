@@ -7,6 +7,15 @@ cd "$ROOT_DIR"
 # Version and build number: VERSION=1.0.0 BUILD=100 ./scripts/build-app.sh
 VERSION="${VERSION:-1.0.0}"
 BUILD="${BUILD:-100}"
+# They go into Info.plist as written, so refuse anything but dotted numbers.
+if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+  echo "error: VERSION must look like 1.2.3, got '$VERSION'" >&2
+  exit 1
+fi
+if ! [[ "$BUILD" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+  echo "error: BUILD must be a number such as 102, got '$BUILD'" >&2
+  exit 1
+fi
 # UNIVERSAL=1 builds for Apple silicon and Intel together.
 ARCH_FLAGS=()
 if [ "${UNIVERSAL:-0}" = "1" ]; then
@@ -84,6 +93,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+plutil -lint -s "$CONTENTS_DIR/Info.plist"
 
 echo "==> Ad-hoc code signing xclock.app..."
 codesign --force --deep --sign - "$APP_DIR"

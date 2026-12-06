@@ -141,7 +141,7 @@ struct WorldClockPopoverView: View {
             ForEach(settings.favorites) { zone in
                 WorldClockRow(
                     zone: zone,
-                    now: clock.now,
+                    now: clock.minuteNow, // the rows show no seconds
                     isCurrent: zone.id == settings.activeTimezoneID,
                     settings: settings,
                     onSelect: {
@@ -194,6 +194,7 @@ struct WorldClockPopoverView: View {
             }
             .buttonStyle(FlatRoundedPanelButtonStyle(variant: .secondary, horizontalPadding: 8))
             .help(l10n.quit)
+            .accessibilityLabel(l10n.quit)
         }
     }
 

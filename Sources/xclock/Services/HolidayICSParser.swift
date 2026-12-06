@@ -10,25 +10,61 @@ import Foundation
 /// - anything else is ignored, so festivals that are not days off do not get a badge.
 /// The holiday name is the SUMMARY without those markers, e.g. "春节 补班 第1天/共2天" → "春节".
 enum HolidayICSParser {
+    /// Decodes downloaded or cached ICS bytes. Folded lines are joined before decoding: RFC 5545 folds at
+    /// 75 octets, and some servers split a multi-byte character (a Chinese SUMMARY) across the fold, which
+    /// is invalid UTF-8 until the halves are joined again.
+    static func decode(_ data: Data) -> String? {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(data.count)
+        let raw = [UInt8](data)
+        var i = 0
+        while i < raw.count {
+            // CRLF or LF followed by a space or tab is a fold: drop all of it.
+            if raw[i] == 0x0D, i + 2 < raw.count, raw[i + 1] == 0x0A, raw[i + 2] == 0x20 || raw[i + 2] == 0x09 {
+                i += 3
+                continue
+            }
+            if raw[i] == 0x0A, i + 1 < raw.count, raw[i + 1] == 0x20 || raw[i + 1] == 0x09 {
+                i += 2
+                continue
+            }
+            bytes.append(raw[i])
+            i += 1
+        }
+        return String(bytes: bytes, encoding: .utf8)
+    }
+
     static func parse(_ text: String) -> [HolidayEntry] {
         var entries: [String: HolidayEntry] = [:]
         var inEvent = false
+        // Components inside an event (VALARM) have their own SUMMARY and DESCRIPTION; skip them.
+        var nestedDepth = 0
         var props: [String: String] = [:]
 
         for line in unfoldedLines(text) {
-            if line == "BEGIN:VEVENT" {
+            let upper = line.uppercased()
+            if upper == "BEGIN:VEVENT" {
                 inEvent = true
+                nestedDepth = 0
                 props = [:]
                 continue
             }
-            if line == "END:VEVENT" {
+            if upper == "END:VEVENT" {
                 inEvent = false
                 for entry in entriesForEvent(props) {
                     entries[entry.date] = entry
                 }
                 continue
             }
-            guard inEvent, let colon = line.firstIndex(of: ":") else { continue }
+            if inEvent, upper.hasPrefix("BEGIN:") {
+                nestedDepth += 1
+                continue
+            }
+            if inEvent, upper.hasPrefix("END:") {
+                nestedDepth = max(0, nestedDepth - 1)
+                continue
+            }
+            guard inEvent, nestedDepth == 0, let colon = line.firstIndex(of: ":") else { continue }
             let head = line[..<colon]
             let name = head.split(separator: ";", maxSplits: 1).first.map(String.init)?.uppercased() ?? ""
             let value = String(line[line.index(after: colon)...])
@@ -82,19 +118,22 @@ enum HolidayICSParser {
 
     /// Reads the date of a DTSTART / DTEND value: `20270101`, `20231007T090000` or `20231007T010000Z`.
     /// UTC times are converted to China time (UTC+8) before taking the day.
-    private static func day(from value: String?) -> SimpleDate? {
+    static func day(from value: String?) -> SimpleDate? {
         guard let value, value.count >= 8 else { return nil }
         let digits = value.prefix(8)
         guard let y = Int(digits.prefix(4)),
               let m = Int(digits.dropFirst(4).prefix(2)),
               let d = Int(digits.dropFirst(6).prefix(2)),
               (1...12).contains(m), (1...31).contains(d) else { return nil }
-        var date = SimpleDate(year: y, month: m, day: d)
+        let date = SimpleDate(year: y, month: m, day: d)
         if value.hasSuffix("Z"), let tIndex = value.firstIndex(of: "T") {
-            let time = value[value.index(after: tIndex)...]
-            if let hour = Int(time.prefix(2)), hour + 8 >= 24 {
-                date = date.addingDays(1)
+            let time = value[value.index(after: tIndex)...].dropLast()
+            guard time.count >= 4, let hour = Int(time.prefix(2)), let minute = Int(time.dropFirst(2).prefix(2)) else {
+                return date
             }
+            // Minutes past midnight in China time; 24 * 60 or more is the next day.
+            let chinaMinutes = hour * 60 + minute + 8 * 60
+            return chinaMinutes >= 24 * 60 ? date.addingDays(1) : date
         }
         return date
     }
@@ -122,12 +161,20 @@ enum HolidayICSParser {
         return name.isEmpty ? summary.trimmingCharacters(in: .whitespaces) : name
     }
 
-    private static func unescape(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\\n", with: " ")
-            .replacingOccurrences(of: "\\N", with: " ")
-            .replacingOccurrences(of: "\\,", with: ",")
-            .replacingOccurrences(of: "\\;", with: ";")
-            .replacingOccurrences(of: "\\\\", with: "\\")
+    /// RFC 5545 text unescaping in one pass, so `\\n` (an escaped backslash, then "n") gives a backslash and "n", not a space.
+    static func unescape(_ value: String) -> String {
+        var result = ""
+        var iterator = value.makeIterator()
+        while let ch = iterator.next() {
+            guard ch == "\\", let next = iterator.next() else {
+                result.append(ch)
+                continue
+            }
+            switch next {
+            case "n", "N": result.append(" ")
+            default: result.append(next)
+            }
+        }
+        return result
     }
 }

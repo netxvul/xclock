@@ -17,6 +17,8 @@ enum AppActivationPolicy {
         count = max(0, count - 1)
         guard count == 0 else { return }
         Task { @MainActor in
+            // Settings may have opened again before this ran.
+            guard count == 0 else { return }
             NSApp.setActivationPolicy(.accessory)
         }
     }

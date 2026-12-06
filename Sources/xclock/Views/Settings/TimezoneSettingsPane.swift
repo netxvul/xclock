@@ -100,14 +100,9 @@ struct TimezoneSettingsPane: View {
 
             Spacer(minLength: 6)
 
-            TextField(
-                "CODE",
-                text: Binding(
-                    get: { zone.alias },
-                    set: { settings.updateAlias(for: zone.id, alias: $0) }
-                )
-            )
-            .textFieldStyle(.roundedBorder)
+            AliasField(alias: zone.alias, placeholder: l10n.t("代码", "CODE")) { newAlias in
+                settings.updateAlias(for: zone.id, alias: newAlias)
+            }
             .multilineTextAlignment(.center)
             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
             .frame(width: 64)
@@ -147,12 +142,12 @@ struct TimezoneSettingsPane: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
         )
-        .overlay(alignment: .top) {
+        .overlay {
+            // The dropped zone takes this row's place (moving the others up or down), so the whole row is
+            // marked rather than the gap above it, which would suggest "insert before".
             if isDropTarget {
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(height: 2)
-                    .offset(y: -3)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }
         .padding(.horizontal, -6)
@@ -245,6 +240,44 @@ struct TimezoneSettingsPane: View {
             settings.favorites = list
         }
         selectedZoneID = id
+    }
+}
+
+// MARK: - Alias Field
+
+/// Edits a time zone's menu bar code. The text is saved on Return or when the field loses focus; an empty
+/// entry is refused and longer text is cut to the saved length, and the field then shows what was saved.
+private struct AliasField: View {
+    let alias: String
+    let placeholder: String
+    let onCommit: (String) -> Void
+
+    @State private var draft = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $draft)
+            .textFieldStyle(.roundedBorder)
+            .focused($isFocused)
+            .onAppear { draft = alias }
+            .onChange(of: alias) { _, saved in
+                if !isFocused { draft = saved }
+            }
+            .onChange(of: draft) { _, text in
+                // Keep the field to the length that is saved.
+                if text.count > AppSettings.maxAliasLength {
+                    draft = String(text.prefix(AppSettings.maxAliasLength))
+                }
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused { commit() }
+            }
+            .onSubmit(commit)
+    }
+
+    private func commit() {
+        onCommit(draft)
+        draft = alias
     }
 }
 

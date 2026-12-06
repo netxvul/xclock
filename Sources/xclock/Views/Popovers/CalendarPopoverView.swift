@@ -97,7 +97,7 @@ struct CalendarPopoverView: View {
             .padding(.vertical, 12)
         }
         .frame(width: settings.showWeekNumbers ? 392 : 366)
-        .task(id: "\(displayedYear)-\(displayedMonth)-\(activeZone.id)-\(settings.convertEventsToActiveTimezone)-\(settings.showCompletedReminders)-\(settings.calendarIntegrationEnabled)-\(settings.remindersIntegrationEnabled)-\(settings.disabledCalendarIDs.count)-\(settings.disabledReminderListIDs.count)") {
+        .task(id: "\(displayedYear)-\(displayedMonth)-\(activeZone.id)-\(settings.convertEventsToActiveTimezone)-\(settings.showCompletedReminders)-\(settings.calendarIntegrationEnabled)-\(settings.remindersIntegrationEnabled)-\(settings.disabledCalendarIDs.sorted())-\(settings.disabledReminderListIDs.sorted())") {
             await eventKit.loadMonth(
                 year: displayedYear,
                 month: displayedMonth,
@@ -112,6 +112,15 @@ struct CalendarPopoverView: View {
             displayedMonth = nextToday.month
             selectedDate = nextToday
             onPreferredSizeChanged?()
+        }
+        .onChange(of: todayInZone) { oldToday, newToday in
+            // Left open past midnight: follow the new day, unless the user had moved away from today.
+            guard selectedDate == oldToday else { return }
+            if displayedYear == oldToday.year && displayedMonth == oldToday.month {
+                displayedYear = newToday.year
+                displayedMonth = newToday.month
+            }
+            selectedDate = newToday
         }
         .onChange(of: displayedMonth) { _, _ in onPreferredSizeChanged?() }
         .onChange(of: agendaFilter) { _, _ in onPreferredSizeChanged?() }
@@ -173,6 +182,7 @@ struct CalendarPopoverView: View {
                         .frame(width: 22, height: 22)
                 }
                 .roundedDropdownButton(.subtle, cornerRadius: 6, horizontalPadding: 0, verticalPadding: 0)
+                .accessibilityLabel(l10n.t("上个月", "Previous Month"))
 
                 Button { jumpToToday() } label: {
                     Text(l10n.today)
@@ -187,6 +197,7 @@ struct CalendarPopoverView: View {
                         .frame(width: 22, height: 22)
                 }
                 .roundedDropdownButton(.subtle, cornerRadius: 6, horizontalPadding: 0, verticalPadding: 0)
+                .accessibilityLabel(l10n.t("下个月", "Next Month"))
             }
             .padding(2.5)
             .liquidGlassCard(cornerRadius: 8)
@@ -389,7 +400,9 @@ struct CalendarPopoverView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 6) {
                 if let lunar {
-                    Text("\(selectedDate.month)月\(selectedDate.day)日 \(wdText) · \(lunar.monthName)\(lunar.dayName)")
+                    Text(settings.isChineseUI
+                         ? "\(selectedDate.month)月\(selectedDate.day)日 \(wdText) · \(lunar.monthName)\(lunar.dayName)"
+                         : "\(wdText), \(selectedDate.year)-\(String(format: "%02d-%02d", selectedDate.month, selectedDate.day)) · \(lunar.monthName)\(lunar.dayName)")
                         .font(.system(size: 12.5, weight: .semibold))
                         .monospacedDigit()
                 } else {
