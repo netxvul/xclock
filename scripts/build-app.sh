@@ -4,10 +4,19 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "==> Building xclock (release)..."
-swift build -c release
+# Version and build number: VERSION=1.0.0 BUILD=100 ./scripts/build-app.sh
+VERSION="${VERSION:-1.0.0}"
+BUILD="${BUILD:-100}"
+# UNIVERSAL=1 builds for Apple silicon and Intel together.
+ARCH_FLAGS=()
+if [ "${UNIVERSAL:-0}" = "1" ]; then
+  ARCH_FLAGS=(--arch arm64 --arch x86_64)
+fi
 
-BIN_DIR="$(swift build -c release --show-bin-path)"
+echo "==> Building xclock ${VERSION} (${BUILD}, release)..."
+swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+
+BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 EXECUTABLE="$BIN_DIR/xclock"
 APP_DIR="$ROOT_DIR/build/xclock.app"
 CONTENTS_DIR="$APP_DIR/Contents"
@@ -33,7 +42,7 @@ echo "==> Generating AppIcon.icns..."
 swift "$ROOT_DIR/scripts/generate-icon.swift" "$RESOURCES_DIR/AppIcon.icns"
 
 # Write Info.plist with LSUIElement & EventKit usage descriptions
-cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
+cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -55,9 +64,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD}</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>LSUIElement</key>
