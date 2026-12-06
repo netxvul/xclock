@@ -87,6 +87,7 @@ struct GeneralSettingsPane: View {
 }
 
 extension AppIconStyle {
+    @MainActor
     func title(l10n: L10n) -> String {
         switch self {
         case .idea: return l10n.t("灵感时钟", "Idea Clock")
