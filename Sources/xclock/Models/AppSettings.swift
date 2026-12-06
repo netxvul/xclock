@@ -64,6 +64,22 @@ enum CopyTimeFormat: String, CaseIterable, Identifiable, Codable {
     var id: Self { self }
 }
 
+/// The app icon the user picked in Settings > General. `idea` is the icon the bundle ships with.
+enum AppIconStyle: String, CaseIterable, Identifiable, Codable {
+    case idea
+    case minimal
+
+    var id: Self { self }
+
+    /// The `.icns` file in the app's resources.
+    var resourceName: String {
+        switch self {
+        case .idea: return "AppIcon"
+        case .minimal: return "AppIcon-Minimal"
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppSettings {
@@ -210,6 +226,14 @@ final class AppSettings {
         didSet { defaults.set(copyFormat.rawValue, forKey: Keys.copyFormat) }
     }
 
+    var appIconStyle: AppIconStyle {
+        didSet {
+            guard appIconStyle != oldValue else { return }
+            defaults.set(appIconStyle.rawValue, forKey: Keys.appIconStyle)
+            AppIconManager.apply(appIconStyle)
+        }
+    }
+
     var launchAtLogin: Bool {
         didSet {
             guard launchAtLogin != oldValue else { return }
@@ -297,6 +321,7 @@ final class AppSettings {
         self.uiLanguage = UILanguage(rawValue: defaults.string(forKey: Keys.uiLanguage) ?? "") ?? .system
         self.swapMouseButtons = defaults.object(forKey: Keys.swapMouseButtons) as? Bool ?? false
         self.copyFormat = CopyTimeFormat(rawValue: defaults.string(forKey: Keys.copyFormat) ?? "") ?? .menuBar
+        self.appIconStyle = AppIconStyle(rawValue: defaults.string(forKey: Keys.appIconStyle) ?? "") ?? .idea
         self.launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
@@ -392,5 +417,6 @@ final class AppSettings {
         static let uiLanguage = "xclock.uiLanguage"
         static let swapMouseButtons = "xclock.swapMouseButtons"
         static let copyFormat = "xclock.copyFormat"
+        static let appIconStyle = "xclock.appIconStyle"
     }
 }

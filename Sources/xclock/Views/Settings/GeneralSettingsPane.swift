@@ -23,6 +23,28 @@ struct GeneralSettingsPane: View {
                 .pickerStyle(.menu)
             }
 
+            SettingsSection(l10n.t("App 图标", "App Icon")) {
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        ForEach(AppIconStyle.allCases) { style in
+                            AppIconOption(
+                                style: style,
+                                title: style.title(l10n: l10n),
+                                isSelected: settings.appIconStyle == style
+                            ) {
+                                settings.appIconStyle = style
+                            }
+                        }
+                    }
+                } label: {
+                    DescribedLabel(
+                        title: l10n.t("图标样式", "Icon Style"),
+                        detail: l10n.t("访达、程序坞和 ⌘Tab 里的图标会一起更换", "Changes the icon in Finder, the Dock and ⌘-Tab")
+                    )
+                }
+                .settingsRowMinHeight()
+            }
+
             SettingsSection(l10n.t("点击菜单栏时钟", "Clicking the Menu Bar Clock")) {
                 Picker(selection: $settings.swapMouseButtons) {
                     Text(l10n.t("日历", "Calendar")).tag(false)
@@ -61,5 +83,57 @@ struct GeneralSettingsPane: View {
             }
         }
         .settingsFormStyle()
+    }
+}
+
+extension AppIconStyle {
+    func title(l10n: L10n) -> String {
+        switch self {
+        case .idea: return l10n.t("灵感时钟", "Idea Clock")
+        case .minimal: return l10n.t("极简表盘", "Minimal")
+        }
+    }
+}
+
+/// One icon to pick: the icon with its name under it, outlined in the accent colour when chosen.
+private struct AppIconOption: View {
+    let style: AppIconStyle
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Group {
+                    if let icon = AppIconManager.image(for: style) {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: 64, height: 64)
+                Text(title)
+                    .font(.callout)
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: isSelected ? 2 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

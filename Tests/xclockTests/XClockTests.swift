@@ -251,4 +251,19 @@ final class XClockTests: XCTestCase {
         XCTAssertEqual(sg.shortCityName(isChinese: true), "新加坡")
         XCTAssertEqual(sg.shortCityName(isChinese: false), "Singapore")
     }
+
+    /// Every icon in Settings > General has its .icns in the sources, and the default is the bundle icon
+    /// (`CFBundleIconFile` is `AppIcon` in scripts/build-app.sh).
+    func testAppIconStylesHaveBundledIcons() {
+        XCTAssertEqual(AppIconStyle.idea.resourceName, "AppIcon")
+        let iconsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../Sources/xclock/Resources/AppIcons")
+            .standardizedFileURL
+        for style in AppIconStyle.allCases {
+            let url = iconsDir.appendingPathComponent("\(style.resourceName).icns")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "missing \(url.lastPathComponent)")
+            XCTAssertNotNil(NSImage(contentsOf: url), "unreadable \(url.lastPathComponent)")
+        }
+    }
 }

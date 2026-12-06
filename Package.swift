@@ -16,7 +16,8 @@ let package = Package(
             resources: [
                 .copy("Resources/china_holidays.json"),
                 .copy("Resources/solar_terms.json"),
-                .copy("Resources/timezone_names.json")
+                .copy("Resources/timezone_names.json"),
+                .copy("Resources/AppIcons")
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5)

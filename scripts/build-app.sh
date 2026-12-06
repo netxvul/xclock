@@ -37,9 +37,9 @@ if [ -d "$BIN_DIR/xclock_xclock.bundle" ]; then
   cp -R "$BIN_DIR/xclock_xclock.bundle" "$RESOURCES_DIR/"
 fi
 
-# Generate native macOS AppIcon.icns
-echo "==> Generating AppIcon.icns..."
-swift "$ROOT_DIR/scripts/generate-icon.swift" "$RESOURCES_DIR/AppIcon.icns"
+# App icons: AppIcon.icns (灵感时钟) is the bundle icon; the others can be picked in Settings > General.
+echo "==> Copying app icons..."
+cp "$ROOT_DIR"/Sources/xclock/Resources/AppIcons/*.icns "$RESOURCES_DIR/"
 
 # Write Info.plist with LSUIElement & EventKit usage descriptions
 cat > "$CONTENTS_DIR/Info.plist" <<PLIST

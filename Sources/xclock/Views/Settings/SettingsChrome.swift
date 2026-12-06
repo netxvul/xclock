@@ -81,8 +81,24 @@ struct PageTile: View {
 /// xclock's mark at the top of the sidebar: a clock face on the app's tile.
 struct XClockLogo: View {
     var size: CGFloat = 34
+    @State private var settings = AppSettings.shared
 
     var body: some View {
+        if let icon = AppIconManager.image(for: settings.appIconStyle) {
+            // The icon file leaves a transparent margin around the shape (824 of 1024 px), so draw it larger
+            // to make the visible shape `size` wide.
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size * 1.24, height: size * 1.24)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            drawnLogo
+        }
+    }
+
+    private var drawnLogo: some View {
         RoundedRectangle(cornerRadius: size * 0.265, style: .continuous)
             .fill(SettingsTab.about.tint)
             .overlay(

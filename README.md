@@ -53,7 +53,7 @@ swift build
 # 运行测试
 swift test
 
-# 打包成 build/xclock.app（release 编译、生成图标、写入 Info.plist、ad-hoc 签名）
+# 打包成 build/xclock.app（release 编译、拷贝图标、写入 Info.plist、ad-hoc 签名）
 ./scripts/build-app.sh
 open build/xclock.app
 ```

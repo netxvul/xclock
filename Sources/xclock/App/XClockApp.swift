@@ -15,6 +15,7 @@ final class XClockAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMainMenu()
+        AppIconManager.applyAtLaunch(AppSettings.shared.appIconStyle)
         ChinaHolidayService.shared.startAutomaticRefresh()
         EventKitManager.shared.startMenuBarAgendaUpdates()
         statusBarController = StatusBarController()
