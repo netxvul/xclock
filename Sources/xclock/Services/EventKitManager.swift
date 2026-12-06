@@ -348,6 +348,8 @@ final class EventKitManager {
         menuBarRefreshTimer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { _ in
             Task { @MainActor in await EventKitManager.shared.refreshMenuBarAgenda() }
         }
+        // Let macOS batch this wake-up with others; the exact second does not matter.
+        menuBarRefreshTimer?.tolerance = 30
         observeMenuBarAgendaSettings()
     }
 
@@ -375,7 +377,7 @@ final class EventKitManager {
     func refreshMenuBarAgenda() async {
         let settings = AppSettings.shared
         guard settings.menuBarAgendaDot || settings.menuBarUpcomingEvent else {
-            menuBarAgenda = .empty
+            if menuBarAgenda != .empty { menuBarAgenda = .empty }
             return
         }
 

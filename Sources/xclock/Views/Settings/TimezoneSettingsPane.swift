@@ -47,7 +47,7 @@ struct TimezoneSettingsPane: View {
     // MARK: Row
 
     private func timezoneRow(zone: FavoriteTimezone) -> some View {
-        let now = clock.now
+        let now = clock.minuteNow
         let isActive = zone.id == settings.activeTimezoneID
         let isSelected = zone.id == selectedZoneID
         let isDropTarget = zone.id == dropTargetID
@@ -259,7 +259,7 @@ struct AddTimezoneSheet: View {
     private var l10n: L10n { L10n(settings: settings) }
 
     private var searchResults: [FavoriteTimezone] {
-        let raw = TimezoneCatalog.search(query, at: clock.now)
+        let raw = TimezoneCatalog.search(query, at: clock.minuteNow)
         let favIDs = Set(settings.favorites.map(\.id))
         // Already-added zones go last; otherwise keep the catalog's order (stable).
         return raw.enumerated().sorted { lhs, rhs in
@@ -349,7 +349,7 @@ struct AddTimezoneSheet: View {
     }
 
     private func candidateRow(_ item: FavoriteTimezone) -> some View {
-        let now = clock.now
+        let now = clock.minuteNow
         let isAdded = settings.favorites.contains(where: { $0.id == item.id })
 
         return HStack(spacing: 10) {

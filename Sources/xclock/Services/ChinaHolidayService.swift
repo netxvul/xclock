@@ -144,6 +144,8 @@ final class ChinaHolidayService {
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { _ in
             Task { @MainActor in await ChinaHolidayService.shared.refreshIfStale() }
         }
+        // Let macOS batch this wake-up with others; the exact second does not matter.
+        refreshTimer?.tolerance = 600
     }
 
     private func refreshIfStale() async {

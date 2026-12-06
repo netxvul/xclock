@@ -210,7 +210,7 @@ struct WorldClockPopoverView: View {
     }
 
     private func copyActiveTime() {
-        let text = MenuBarFormatter.formattedCopyString(for: clock.now, settings: settings)
+        let text = MenuBarFormatter.formattedCopyString(for: Date(), settings: settings)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         HapticFeedback.tick()

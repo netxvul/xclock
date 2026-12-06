@@ -13,6 +13,8 @@ final class StatusBarController: NSObject {
     private let dropdownPanel: DropdownGlassPanel
     private var activeMode: DropdownMode?
     private var globalMouseMonitor: Any?
+    private var lastAppearanceName: NSAppearance.Name?
+    private var lastTitleKey: String?
     private var localKeyMonitor: Any?
     private var appearanceObservation: NSKeyValueObservation?
     private var spaceObserver: NSObjectProtocol?
@@ -44,9 +46,14 @@ final class StatusBarController: NSObject {
         }
 
         if let button = statusItem.button {
-            appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            // Setting the title makes the status bar redraw the button and report its appearance
+            // again, unchanged. Reacting to that by setting the title again looped without end
+            // (the cause of near 100% CPU), so only a real light/dark change updates the title.
+            appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] button, _ in
+                let name = button.effectiveAppearance.name
                 Task { @MainActor in
-                    self?.updateTitle()
+                    guard let self, name != self.lastAppearanceName else { return }
+                    self.updateTitle()
                 }
             }
         }
@@ -94,6 +101,7 @@ final class StatusBarController: NSObject {
 
     func updateTitle() {
         guard let button = statusItem.button else { return }
+        lastAppearanceName = button.effectiveAppearance.name
         let clock = ClockEngine.shared
         let settings = AppSettings.shared
         let agenda = MenuBarAgendaIndicator.make(
@@ -103,13 +111,26 @@ final class StatusBarController: NSObject {
             showUpcoming: settings.menuBarUpcomingEvent,
             isChinese: settings.isChineseMenuBar
         )
-        button.attributedTitle = MenuBarFormatter.attributedMenuBarTitle(
+        let title = MenuBarFormatter.attributedMenuBarTitle(
             for: clock.now,
             settings: settings,
             colonVisible: clock.colonVisible,
             appearance: button.effectiveAppearance,
             agenda: agenda
         )
+        // Every assignment makes the status bar re-render the item on every display, so skip
+        // one that would draw exactly what is already there.
+        let key = [
+            title.string,
+            settings.prefixStyle.rawValue,
+            settings.activeTimezone.alias,
+            lastAppearanceName?.rawValue ?? "",
+            clock.colonVisible ? "1" : "0",
+            String(describing: agenda)
+        ].joined(separator: "\u{1F}")
+        guard key != lastTitleKey else { return }
+        lastTitleKey = key
+        button.attributedTitle = title
     }
 
     // MARK: - Click Handling

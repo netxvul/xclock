@@ -9,7 +9,19 @@ import Observation
 final class ClockEngine {
     static let shared = ClockEngine()
 
-    private(set) var now: Date = Date()
+    private(set) var now: Date = Date() {
+        didSet {
+            let minute = Self.minuteStart(of: now)
+            if minute != minuteNow { minuteNow = minute }
+        }
+    }
+    /// `now` cut to the start of its minute, changing only once a minute. Views that show no
+    /// seconds read this, so a per-second tick does not redraw them (a whole month grid).
+    private(set) var minuteNow: Date = ClockEngine.minuteStart(of: Date())
+
+    private static func minuteStart(of date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded(.down) * 60)
+    }
     private(set) var colonVisible: Bool = true
 
     var onTick: (() -> Void)?
@@ -40,7 +52,8 @@ final class ClockEngine {
 
     private func needsSecondPrecision() -> Bool {
         let s = AppSettings.shared
-        return s.showSeconds || s.flashColon || isPopoverOpen
+        // The panels show seconds only when the menu bar does, so an open panel needs no faster tick.
+        return s.showSeconds || s.flashColon
     }
 
     private func reschedule() {

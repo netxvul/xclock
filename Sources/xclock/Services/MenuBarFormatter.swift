@@ -298,11 +298,16 @@ enum MenuBarFormatter {
 
     // MARK: - Appearance-Matched Rounded Badge Attachment
 
+    /// Pill attachments by text and light/dark, so a tick reuses the image instead of building a new one.
+    @MainActor private static var pillCache: [String: NSTextAttachment] = [:]
+
     @MainActor
     private static func makeAppearanceMatchedPillAttachment(text: String, appearance: NSAppearance?) -> NSTextAttachment? {
         let resolvedAppearance = appearance ?? NSApp.effectiveAppearance
         let match = resolvedAppearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight])
         let isDarkMenuBar = (match == .darkAqua || match == .vibrantDark)
+        let cacheKey = "\(isDarkMenuBar ? "d" : "l")|\(text)"
+        if let cached = pillCache[cacheKey] { return cached }
         let inkColor: NSColor = isDarkMenuBar ? .white : .black
 
         let font = NSFont.systemFont(ofSize: 9.5, weight: .bold)
@@ -343,6 +348,8 @@ enum MenuBarFormatter {
         let textFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         let y = ((textFont.capHeight - size.height) / 2.0).rounded(toPlaces: 1)
         attachment.bounds = CGRect(x: 0, y: y, width: size.width, height: size.height)
+        if pillCache.count > 16 { pillCache.removeAll() }
+        pillCache[cacheKey] = attachment
         return attachment
     }
 }

@@ -42,7 +42,7 @@ struct CalendarPopoverView: View {
 
     private var l10n: L10n { L10n(settings: settings) }
     private var activeZone: FavoriteTimezone { settings.activeTimezone }
-    private var todayInZone: SimpleDate { SimpleDate.from(date: clock.now, in: activeZone.timeZone) }
+    private var todayInZone: SimpleDate { SimpleDate.from(date: clock.minuteNow, in: activeZone.timeZone) }
     private var showLunar: Bool { settings.showLunarCalendar }
     private var showStatutory: Bool { settings.shouldShowStatutoryForActiveTimezone }
 
@@ -107,7 +107,7 @@ struct CalendarPopoverView: View {
             onPreferredSizeChanged?()
         }
         .onChange(of: settings.activeTimezoneID) { _, _ in
-            let nextToday = SimpleDate.from(date: clock.now, in: activeZone.timeZone)
+            let nextToday = SimpleDate.from(date: clock.minuteNow, in: activeZone.timeZone)
             displayedYear = nextToday.year
             displayedMonth = nextToday.month
             selectedDate = nextToday
@@ -145,7 +145,7 @@ struct CalendarPopoverView: View {
                                     .fill(Color.accentColor.opacity(0.14))
                             )
                     } else {
-                        Text("\(activeZone.alias) · \(activeZone.utcOffsetString(at: clock.now))")
+                        Text("\(activeZone.alias) · \(activeZone.utcOffsetString(at: clock.minuteNow))")
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6.5)
@@ -417,7 +417,7 @@ struct CalendarPopoverView: View {
                         color: .accentColor
                     )
                 } else {
-                    Text(MenuBarFormatter.relativeDayAndDiffLabel(for: activeZone, at: clock.now, isChinese: settings.isChineseUI))
+                    Text(MenuBarFormatter.relativeDayAndDiffLabel(for: activeZone, at: clock.minuteNow, isChinese: settings.isChineseUI))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 7)
@@ -452,14 +452,14 @@ struct CalendarPopoverView: View {
             return l10n.t("二十四节气「\(term)」", "Solar Term: \(term)")
         }
         let nowStr = MenuBarFormatter.timeString(
-            for: clock.now,
+            for: clock.minuteNow,
             in: activeZone.timeZone,
             use24Hour: settings.use24Hour,
             showAmPm: settings.showAmPm,
             showSeconds: false,
             isChinese: settings.isChineseUI
         )
-        return "\(activeZone.id) · \(nowStr) (\(activeZone.utcOffsetString(at: clock.now)))"
+        return "\(activeZone.id) · \(nowStr) (\(activeZone.utcOffsetString(at: clock.minuteNow)))"
     }
 
     private func roundedTag(text: String, color: Color) -> some View {
@@ -633,7 +633,7 @@ struct CalendarPopoverView: View {
 
         var result = timed
         if day == todayInZone && !timed.isEmpty {
-            let now = clock.now
+            let now = clock.minuteNow
             let index = timed.firstIndex(where: { (timelineDate($0) ?? .distantFuture) > now }) ?? timed.count
             result.insert(.now, at: index)
         }
@@ -682,7 +682,7 @@ struct CalendarPopoverView: View {
 
     private func timelineEventRow(_ item: AgendaItem, displayTZ: TimeZone, isFirst: Bool, isLast: Bool) -> some View {
         let endOrStart = item.endDate ?? item.startDate ?? .distantFuture
-        let isPast = endOrStart < clock.now
+        let isPast = endOrStart < clock.minuteNow
         let startText = item.startDate.map { agendaClockText($0, in: displayTZ) } ?? ""
         let range = item.endDate.map { "\(startText)–\(agendaClockText($0, in: displayTZ))" } ?? startText
         let detail = item.subtitle.isEmpty ? item.calendarName : item.subtitle
@@ -862,7 +862,7 @@ struct CalendarPopoverView: View {
 
     private func timelineNowRow(displayTZ: TimeZone, isFirst: Bool, isLast: Bool) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(agendaClockText(clock.now, in: displayTZ))
+            Text(agendaClockText(clock.minuteNow, in: displayTZ))
                 .font(.system(size: 10, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(.red)
