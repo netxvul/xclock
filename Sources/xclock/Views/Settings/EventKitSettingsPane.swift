@@ -70,6 +70,12 @@ struct EventKitSettingsPane: View {
                     isOn: $settings.convertEventsToActiveTimezone
                 )
                 DescribedToggle(title: l10n.t("显示已完成的提醒事项", "Show Completed Reminders"), isOn: $settings.showCompletedReminders)
+                DescribedToggle(
+                    title: l10n.t("显示分类筛选", "Show Category Filter"),
+                    detail: l10n.t("在日程列表上方显示「全部 / 日程 / 任务」", "Show All / Events / Tasks above the agenda"),
+                    isOn: $settings.showAgendaFilter
+                )
+                .disabled(!(settings.calendarIntegrationEnabled && settings.remindersIntegrationEnabled))
             }
         }
         .settingsFormStyle()

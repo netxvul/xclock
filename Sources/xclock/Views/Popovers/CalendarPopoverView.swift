@@ -530,7 +530,9 @@ struct CalendarPopoverView: View {
             let overdueToday = (remReady && dates.contains(todayInZone)) ? eventKit.overdueReminders : []
             let eventCount = calReady ? allItems.filter { $0.kind == .event }.count : 0
             let reminderCount = remReady ? allItems.filter { $0.kind == .reminder }.count + overdueToday.count : 0
-            let filter: AgendaFilter = (calReady && remReady) ? agendaFilter : .all
+            // The All / Events / Tasks picker is optional (Settings › Events & Reminders); without it, list everything.
+            let showsFilter = calReady && remReady && settings.showAgendaFilter
+            let filter: AgendaFilter = showsFilter ? agendaFilter : .all
             let showEvents = calReady && filter != .reminders
             let showTasks = remReady && filter != .events
             let displayTZ = settings.convertEventsToActiveTimezone ? activeZone.timeZone : TimeZone.current
@@ -550,58 +552,61 @@ struct CalendarPopoverView: View {
                 )
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                if calReady && remReady {
-                    Picker(l10n.t("筛选", "Filter"), selection: $agendaFilter) {
-                        Text("\(l10n.t("全部", "All")) \(eventCount + reminderCount)").tag(AgendaFilter.all)
-                        Text("\(l10n.t("日程", "Events")) \(eventCount)").tag(AgendaFilter.events)
-                        Text("\(l10n.t("任务", "Tasks")) \(reminderCount)").tag(AgendaFilter.reminders)
+            // Nothing at all in these days: no picker and no "没有安排" line, just the calendar.
+            if eventCount + reminderCount > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    if showsFilter {
+                        Picker(l10n.t("筛选", "Filter"), selection: $agendaFilter) {
+                            Text("\(l10n.t("全部", "All")) \(eventCount + reminderCount)").tag(AgendaFilter.all)
+                            Text("\(l10n.t("日程", "Events")) \(eventCount)").tag(AgendaFilter.events)
+                            Text("\(l10n.t("任务", "Tasks")) \(reminderCount)").tag(AgendaFilter.reminders)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity)
-                }
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        // The selected day is always listed (with "没有安排" when empty);
-                        // the following days only when they have something.
-                        ForEach(days.filter { $0.date == selectedDate || !$0.isEmpty }) { day in
-                                agendaDayHeader(day.date)
-                                    .padding(.top, day.date == selectedDate ? 0 : 6)
-                                if !day.overdue.isEmpty {
-                                    overdueGroup(day.overdue, displayTZ: displayTZ)
-                                        .padding(.bottom, 2)
-                                }
-                                if !day.allDayEvents.isEmpty {
-                                    allDayStrip(day.allDayEvents)
-                                        .padding(.bottom, 2)
-                                }
-                                if day.isEmpty {
-                                    Text(l10n.t("没有安排", "Nothing scheduled"))
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.tertiary)
-                                        .padding(.leading, 12)
-                                        .padding(.vertical, 3)
-                                }
-                                ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
-                                    let isFirst = index == 0
-                                    let isLast = index == day.entries.count - 1
-                                    switch entry {
-                                    case .event(let item):
-                                        timelineEventRow(item, displayTZ: displayTZ, isFirst: isFirst, isLast: isLast)
-                                    case .task(let item):
-                                        timelineTaskRow(item, day: day.date, displayTZ: displayTZ, isFirst: isFirst, isLast: isLast)
-                                    case .now:
-                                        timelineNowRow(displayTZ: displayTZ, isFirst: isFirst, isLast: isLast)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            // The selected day is always listed (with "没有安排" when empty);
+                            // the following days only when they have something.
+                            ForEach(days.filter { $0.date == selectedDate || !$0.isEmpty }) { day in
+                                    agendaDayHeader(day.date)
+                                        .padding(.top, day.date == selectedDate ? 0 : 6)
+                                    if !day.overdue.isEmpty {
+                                        overdueGroup(day.overdue, displayTZ: displayTZ)
+                                            .padding(.bottom, 2)
+                                    }
+                                    if !day.allDayEvents.isEmpty {
+                                        allDayStrip(day.allDayEvents)
+                                            .padding(.bottom, 2)
+                                    }
+                                    if day.isEmpty {
+                                        Text(l10n.t("没有安排", "Nothing scheduled"))
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.tertiary)
+                                            .padding(.leading, 12)
+                                            .padding(.vertical, 3)
+                                    }
+                                    ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
+                                        let isFirst = index == 0
+                                        let isLast = index == day.entries.count - 1
+                                        switch entry {
+                                        case .event(let item):
+                                            timelineEventRow(item, displayTZ: displayTZ, isFirst: isFirst, isLast: isLast)
+                                        case .task(let item):
+                                            timelineTaskRow(item, day: day.date, displayTZ: displayTZ, isFirst: isFirst, isLast: isLast)
+                                        case .now:
+                                            timelineNowRow(displayTZ: displayTZ, isFirst: isFirst, isLast: isLast)
+                                        }
                                     }
                                 }
-                            }
+                        }
+                        .padding(.vertical, 2)
                     }
-                    .padding(.vertical, 2)
+                    .frame(maxHeight: 300)
+                    .scrollEdgeEffectStyleSoftIfAvailable()
                 }
-                .frame(maxHeight: 300)
-                .scrollEdgeEffectStyleSoftIfAvailable()
             }
         }
     }

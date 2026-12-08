@@ -213,6 +213,11 @@ final class AppSettings {
         didSet { defaults.set(showCompletedReminders, forKey: Keys.showCompletedReminders) }
     }
 
+    /// The All / Events / Tasks picker above the calendar panel's agenda. Off by default.
+    var showAgendaFilter: Bool {
+        didSet { defaults.set(showAgendaFilter, forKey: Keys.showAgendaFilter) }
+    }
+
     // MARK: - General
     var uiLanguage: UILanguage {
         didSet { defaults.set(uiLanguage.rawValue, forKey: Keys.uiLanguage) }
@@ -317,6 +322,7 @@ final class AppSettings {
         self.showCalendarDots = defaults.object(forKey: Keys.showCalendarDots) as? Bool ?? true
         self.convertEventsToActiveTimezone = defaults.object(forKey: Keys.convertEventsToActiveTimezone) as? Bool ?? true
         self.showCompletedReminders = defaults.object(forKey: Keys.showCompletedReminders) as? Bool ?? false
+        self.showAgendaFilter = defaults.object(forKey: Keys.showAgendaFilter) as? Bool ?? false
 
         self.uiLanguage = UILanguage(rawValue: defaults.string(forKey: Keys.uiLanguage) ?? "") ?? .system
         self.swapMouseButtons = defaults.object(forKey: Keys.swapMouseButtons) as? Bool ?? false
@@ -428,6 +434,7 @@ final class AppSettings {
         static let showCalendarDots = "xclock.showCalendarDots"
         static let convertEventsToActiveTimezone = "xclock.convertEventsToActiveTimezone"
         static let showCompletedReminders = "xclock.showCompletedReminders"
+        static let showAgendaFilter = "xclock.showAgendaFilter"
         static let uiLanguage = "xclock.uiLanguage"
         static let swapMouseButtons = "xclock.swapMouseButtons"
         static let copyFormat = "xclock.copyFormat"
