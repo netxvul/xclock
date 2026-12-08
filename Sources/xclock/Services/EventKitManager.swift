@@ -19,6 +19,9 @@ final class EventKitManager {
 
     /// Keyed by SimpleDate (in the currently loaded display timezone).
     private(set) var itemsByDate: [SimpleDate: [AgendaItem]] = [:]
+    /// Unfinished reminders due before today, however long ago: the ones that turn the menu bar dot red.
+    /// `itemsByDate` only holds the loaded month, so the panel lists these under today.
+    private(set) var overdueReminders: [AgendaItem] = []
     private(set) var isLoading: Bool = false
     private(set) var lastErrorMessage: String?
 
@@ -186,6 +189,7 @@ final class EventKitManager {
         let rangeEndDay = SimpleDate.from(date: rangeEnd, in: displayTZ)
 
         var bucket: [SimpleDate: [AgendaItem]] = [:]
+        var overdue: [AgendaItem] = []
 
         // 1. Calendar Events
         if settings.calendarIntegrationEnabled && hasCalendarAccess {
@@ -266,27 +270,26 @@ final class EventKitManager {
                 for rem in fetchedReminders {
                     guard let dueDate = dueDate(of: rem, fallbackTimeZone: displayTZ) else { continue }
                     guard dueDate >= rangeStart && dueDate <= rangeEnd else { continue }
-                    let dayKey = SimpleDate.from(date: dueDate, in: displayTZ)
-                    let colorHex = rem.calendar.cgColor?.hexString ?? "#007AFF"
-                    let item = AgendaItem(
-                        id: "rem-\(rem.calendarItemIdentifier)",
-                        kind: .reminder,
-                        title: rem.title ?? untitled,
-                        subtitle: rem.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-                        calendarID: rem.calendar.calendarIdentifier,
-                        calendarName: rem.calendar.title,
-                        colorHex: colorHex,
-                        startDate: dueDate,
-                        endDate: nil,
-                        isAllDay: rem.dueDateComponents?.hour == nil,
-                        isCompleted: rem.isCompleted,
-                        isOverdue: !rem.isCompleted && dueDate < now,
-                        priority: rem.priority,
-                        videoMeetingURL: nil,
-                        dayKey: dayKey
-                    )
-                    bucket[dayKey, default: []].append(item)
+                    let item = agendaItem(for: rem, dueDate: dueDate, displayTZ: displayTZ, now: now)
+                    bucket[item.dayKey, default: []].append(item)
                 }
+
+                // Same lists and time zone as the menu bar dot, so whenever it is red the panel shows why.
+                let today = SimpleDate.from(date: now, in: displayTZ)
+                let pastDue = await fetchReminders(
+                    matching: store.predicateForIncompleteReminders(
+                        withDueDateStarting: nil,
+                        ending: cal.startOfDay(for: now),
+                        calendars: enabledLists
+                    )
+                )
+                guard generation == monthLoadGeneration else { return }
+                overdue = pastDue.compactMap { rem in
+                    guard !rem.isCompleted, let dueDate = dueDate(of: rem, fallbackTimeZone: displayTZ) else { return nil }
+                    let item = agendaItem(for: rem, dueDate: dueDate, displayTZ: displayTZ, now: now)
+                    return item.dayKey < today ? item : nil
+                }
+                .sorted { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }
             }
         }
 
@@ -303,6 +306,27 @@ final class EventKitManager {
 
         guard generation == monthLoadGeneration else { return }
         itemsByDate = bucket
+        overdueReminders = overdue
+    }
+
+    private func agendaItem(for rem: EKReminder, dueDate: Date, displayTZ: TimeZone, now: Date) -> AgendaItem {
+        AgendaItem(
+            id: "rem-\(rem.calendarItemIdentifier)",
+            kind: .reminder,
+            title: rem.title ?? untitled,
+            subtitle: rem.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            calendarID: rem.calendar.calendarIdentifier,
+            calendarName: rem.calendar.title,
+            colorHex: rem.calendar.cgColor?.hexString ?? "#007AFF",
+            startDate: dueDate,
+            endDate: nil,
+            isAllDay: rem.dueDateComponents?.hour == nil,
+            isCompleted: rem.isCompleted,
+            isOverdue: !rem.isCompleted && dueDate < now,
+            priority: rem.priority,
+            videoMeetingURL: nil,
+            dayKey: SimpleDate.from(date: dueDate, in: displayTZ)
+        )
     }
 
     /// `eventIdentifier` can be nil (an event still being saved, some delegate calendars). The calendar item

@@ -509,10 +509,12 @@ struct CalendarPopoverView: View {
 
     private struct AgendaDay: Identifiable {
         let date: SimpleDate
+        /// Unfinished reminders from earlier days; only today carries them.
+        let overdue: [AgendaItem]
         let allDayEvents: [AgendaItem]
         let entries: [TimelineEntry]
         var id: String { date.isoKey }
-        var isEmpty: Bool { allDayEvents.isEmpty && entries.isEmpty }
+        var isEmpty: Bool { overdue.isEmpty && allDayEvents.isEmpty && entries.isEmpty }
     }
 
     @ViewBuilder
@@ -525,8 +527,9 @@ struct CalendarPopoverView: View {
         } else {
             let dates = (0..<Self.agendaDayCount).map { selectedDate.addingDays($0) }
             let allItems = dates.flatMap { eventKit.items(for: $0) }
+            let overdueToday = (remReady && dates.contains(todayInZone)) ? eventKit.overdueReminders : []
             let eventCount = calReady ? allItems.filter { $0.kind == .event }.count : 0
-            let reminderCount = remReady ? allItems.filter { $0.kind == .reminder }.count : 0
+            let reminderCount = remReady ? allItems.filter { $0.kind == .reminder }.count + overdueToday.count : 0
             let filter: AgendaFilter = (calReady && remReady) ? agendaFilter : .all
             let showEvents = calReady && filter != .reminders
             let showTasks = remReady && filter != .events
@@ -537,6 +540,7 @@ struct CalendarPopoverView: View {
                 let reminders = showTasks ? items.filter { $0.kind == .reminder } : []
                 return AgendaDay(
                     date: date,
+                    overdue: (showTasks && date == todayInZone) ? overdueToday : [],
                     allDayEvents: events.filter { $0.isAllDay },
                     entries: timelineEntries(
                         events: events.filter { !$0.isAllDay },
@@ -565,6 +569,10 @@ struct CalendarPopoverView: View {
                         ForEach(days.filter { $0.date == selectedDate || !$0.isEmpty }) { day in
                                 agendaDayHeader(day.date)
                                     .padding(.top, day.date == selectedDate ? 0 : 6)
+                                if !day.overdue.isEmpty {
+                                    overdueGroup(day.overdue, displayTZ: displayTZ)
+                                        .padding(.bottom, 2)
+                                }
                                 if !day.allDayEvents.isEmpty {
                                     allDayStrip(day.allDayEvents)
                                         .padding(.bottom, 2)
@@ -594,6 +602,27 @@ struct CalendarPopoverView: View {
                 }
                 .frame(maxHeight: 300)
                 .scrollEdgeEffectStyleSoftIfAvailable()
+            }
+        }
+    }
+
+    /// Unfinished reminders from earlier days, listed under today: they are what turns the menu bar dot red.
+    private func overdueGroup(_ items: [AgendaItem], displayTZ: TimeZone) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("\(l10n.t("已逾期", "Overdue")) \(items.count)")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.red)
+                .padding(.leading, 12)
+                .padding(.vertical, 2)
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                timelineTaskRow(
+                    item,
+                    day: item.dayKey,
+                    displayTZ: displayTZ,
+                    isFirst: index == 0,
+                    isLast: index == items.count - 1,
+                    showsDueDate: true
+                )
             }
         }
     }
@@ -798,10 +827,21 @@ struct CalendarPopoverView: View {
         }
     }
 
-    private func timelineTaskRow(_ item: AgendaItem, day: SimpleDate, displayTZ: TimeZone, isFirst: Bool, isLast: Bool) -> some View {
+    private func timelineTaskRow(
+        _ item: AgendaItem,
+        day: SimpleDate,
+        displayTZ: TimeZone,
+        isFirst: Bool,
+        isLast: Bool,
+        showsDueDate: Bool = false
+    ) -> some View {
         // All-day reminders only count as overdue once their day has passed.
         let overdue = item.isOverdue && (!item.isAllDay || day < todayInZone)
         let timeLabel: String = {
+            // In the overdue group under today, the due date says more than the time.
+            if showsDueDate {
+                return settings.isChineseUI ? "\(day.month)月\(day.day)日" : "\(day.month)/\(day.day)"
+            }
             if item.isAllDay || item.startDate == nil {
                 return overdue ? l10n.t("逾期", "Overdue") : l10n.t("随时", "Anytime")
             }
