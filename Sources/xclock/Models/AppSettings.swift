@@ -218,6 +218,23 @@ final class AppSettings {
         didSet { defaults.set(showAgendaFilter, forKey: Keys.showAgendaFilter) }
     }
 
+    /// How many days the calendar panel's agenda can list, starting at the selected day.
+    static let agendaDayCountRange = 1...14
+    static let defaultAgendaDayCount = 7
+
+    static func clampedAgendaDayCount(_ value: Int) -> Int {
+        min(max(value, agendaDayCountRange.lowerBound), agendaDayCountRange.upperBound)
+    }
+
+    /// How many days the agenda lists, starting at the selected day. 7 by default, 1–14.
+    var agendaDayCount: Int {
+        didSet {
+            let clamped = Self.clampedAgendaDayCount(agendaDayCount)
+            if clamped != agendaDayCount { agendaDayCount = clamped; return }
+            defaults.set(agendaDayCount, forKey: Keys.agendaDayCount)
+        }
+    }
+
     // MARK: - General
     var uiLanguage: UILanguage {
         didSet { defaults.set(uiLanguage.rawValue, forKey: Keys.uiLanguage) }
@@ -323,6 +340,7 @@ final class AppSettings {
         self.convertEventsToActiveTimezone = defaults.object(forKey: Keys.convertEventsToActiveTimezone) as? Bool ?? true
         self.showCompletedReminders = defaults.object(forKey: Keys.showCompletedReminders) as? Bool ?? false
         self.showAgendaFilter = defaults.object(forKey: Keys.showAgendaFilter) as? Bool ?? false
+        self.agendaDayCount = Self.clampedAgendaDayCount(defaults.object(forKey: Keys.agendaDayCount) as? Int ?? Self.defaultAgendaDayCount)
 
         self.uiLanguage = UILanguage(rawValue: defaults.string(forKey: Keys.uiLanguage) ?? "") ?? .system
         self.swapMouseButtons = defaults.object(forKey: Keys.swapMouseButtons) as? Bool ?? false
@@ -435,6 +453,7 @@ final class AppSettings {
         static let convertEventsToActiveTimezone = "xclock.convertEventsToActiveTimezone"
         static let showCompletedReminders = "xclock.showCompletedReminders"
         static let showAgendaFilter = "xclock.showAgendaFilter"
+        static let agendaDayCount = "xclock.agendaDayCount"
         static let uiLanguage = "xclock.uiLanguage"
         static let swapMouseButtons = "xclock.swapMouseButtons"
         static let copyFormat = "xclock.copyFormat"

@@ -125,6 +125,7 @@ struct CalendarPopoverView: View {
         .onChange(of: displayedMonth) { _, _ in onPreferredSizeChanged?() }
         .onChange(of: agendaFilter) { _, _ in onPreferredSizeChanged?() }
         .onChange(of: selectedDate) { _, _ in onPreferredSizeChanged?() }
+        .onChange(of: settings.agendaDayCount) { _, _ in onPreferredSizeChanged?() }
         .onChange(of: settings.showCompletedReminders) { _, _ in onPreferredSizeChanged?() }
     }
 
@@ -504,9 +505,6 @@ struct CalendarPopoverView: View {
         }
     }
 
-    /// How many days the agenda lists, starting at the selected day: only the selected day.
-    private static let agendaDayCount = 1
-
     private struct AgendaDay: Identifiable {
         let date: SimpleDate
         /// Unfinished reminders from earlier days; only today carries them.
@@ -525,7 +523,8 @@ struct CalendarPopoverView: View {
         if !calReady && !remReady {
             permissionOnboardingCard
         } else {
-            let dates = (0..<Self.agendaDayCount).map { selectedDate.addingDays($0) }
+            let dayCount = AppSettings.clampedAgendaDayCount(settings.agendaDayCount)
+            let dates = (0..<dayCount).map { selectedDate.addingDays($0) }
             let allItems = dates.flatMap { eventKit.items(for: $0) }
             let overdueToday = (remReady && dates.contains(todayInZone)) ? eventKit.overdueReminders : []
             let eventCount = calReady ? allItems.filter { $0.kind == .event }.count : 0
@@ -552,7 +551,7 @@ struct CalendarPopoverView: View {
                 )
             }
 
-            // Nothing at all on the selected day: no picker and no "没有安排" line, just the calendar.
+            // Nothing at all in these days: no picker and no "没有安排" line, just the calendar.
             if eventCount + reminderCount > 0 {
                 VStack(alignment: .leading, spacing: 6) {
                     if showsFilter {
@@ -568,6 +567,8 @@ struct CalendarPopoverView: View {
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
+                            // The selected day is always listed (with "没有安排" when empty);
+                            // the following days only when they have something.
                             ForEach(days.filter { $0.date == selectedDate || !$0.isEmpty }) { day in
                                     agendaDayHeader(day.date)
                                         .padding(.top, day.date == selectedDate ? 0 : 6)

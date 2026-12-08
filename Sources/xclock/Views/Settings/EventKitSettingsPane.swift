@@ -63,6 +63,21 @@ struct EventKitSettingsPane: View {
             }
 
             SettingsSection(l10n.t("显示", "Display")) {
+                Picker(selection: $settings.agendaDayCount) {
+                    ForEach(Array(AppSettings.agendaDayCountRange), id: \.self) { days in
+                        Text(settings.isChineseUI ? "\(days) 天" : (days == 1 ? "1 day" : "\(days) days")).tag(days)
+                    }
+                } label: {
+                    DescribedLabel(
+                        title: l10n.t("日程显示天数", "Agenda Days"),
+                        detail: l10n.t(
+                            "日历面板从选中那天起显示几天的日程；这几天都没有安排时不显示日程区域",
+                            "How many days of events the calendar panel lists, starting from the selected day. Hidden when they are all empty."
+                        )
+                    )
+                }
+                .pickerStyle(.menu)
+                .settingsRowMinHeight()
                 DescribedToggle(title: l10n.t("日期下显示彩色圆点", "Colored Dots Under Dates"), isOn: $settings.showCalendarDots)
                 DescribedToggle(
                     title: l10n.t("按菜单栏时区换算时间", "Convert Times to Menu Bar Time Zone"),

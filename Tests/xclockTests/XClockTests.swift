@@ -329,4 +329,15 @@ final class XClockTests: XCTestCase {
         XCTAssertNotNil(merged["2026-10-01"], "dates after the feed are kept")
         XCTAssertEqual(merged["2023-12-30"]?.name, "元旦")
     }
+
+    @MainActor
+    func testAgendaDayCountDefaultsToSevenAndClampsToOneThroughFourteen() {
+        XCTAssertEqual(AppSettings.defaultAgendaDayCount, 7)
+        XCTAssertEqual(AppSettings.clampedAgendaDayCount(AppSettings.defaultAgendaDayCount), 7)
+        XCTAssertEqual(AppSettings.clampedAgendaDayCount(0), 1)
+        XCTAssertEqual(AppSettings.clampedAgendaDayCount(-3), 1)
+        XCTAssertEqual(AppSettings.clampedAgendaDayCount(1), 1)
+        XCTAssertEqual(AppSettings.clampedAgendaDayCount(14), 14)
+        XCTAssertEqual(AppSettings.clampedAgendaDayCount(30), 14)
+    }
 }

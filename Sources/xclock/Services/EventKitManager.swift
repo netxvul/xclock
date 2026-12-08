@@ -176,7 +176,9 @@ final class EventKitManager {
 
         guard let monthStart = cal.date(from: DateComponents(year: year, month: month, day: 1)),
               let rangeStart = cal.date(byAdding: .day, value: -10, to: monthStart),
-              let rangeEnd = cal.date(byAdding: .day, value: 45, to: monthStart) else {
+              // Past the month grid's trailing days by the longest agenda (14 days), so the agenda
+              // of any day shown in the grid is loaded.
+              let rangeEnd = cal.date(byAdding: .day, value: 60, to: monthStart) else {
             return
         }
 
